@@ -1,7 +1,10 @@
 #include <math.h>
 #include <unistd.h>
+
+extern "C" {
 #include <spa/param/audio/format-utils.h>
 #include <pipewire/pipewire.h>
+}
 
 #define M_PI_M2 ( M_PI + M_PI )
 
@@ -23,7 +26,7 @@ struct pipewire_setup {
 
 static void on_timer_timeout(void *userdata, uint64_t expirations)
 {
-        struct pipewire_setup *setup = userdata;
+        struct pipewire_setup *setup = static_cast<struct pipewire_setup*>(userdata);
         
         setup->playing = 0;
         setup->should_exit = 1;
@@ -38,7 +41,7 @@ static void on_timer_timeout(void *userdata, uint64_t expirations)
 
 static void on_process(void *userdata)
 {
-        struct pipewire_setup *setup = userdata;
+        struct pipewire_setup *setup = static_cast<struct pipewire_setup*>(userdata);
         struct pw_buffer *b;
         struct spa_buffer *buf;
         int i, c, n_frames, stride;
@@ -54,7 +57,7 @@ static void on_process(void *userdata)
         }
 
         buf = b->buffer;
-        if ((dst = buf->datas[0].data) == NULL) {
+        if ((dst = static_cast<int16_t*>(buf->datas[0].data)) == NULL) {
                 pw_stream_queue_buffer(setup->stream, b);
                 return;
         }
@@ -91,9 +94,13 @@ int pipewire_init(struct pipewire_setup *setup)
         const struct spa_pod *params[1];
         uint8_t buffer[1024];
         struct spa_pod_builder b = SPA_POD_BUILDER_INIT(buffer, sizeof(buffer));
+        struct spa_audio_info_raw audio_info = SPA_AUDIO_INFO_RAW_INIT(
+                .format = SPA_AUDIO_FORMAT_S16,
+                .rate = DEFAULT_RATE,
+                .channels = DEFAULT_CHANNELS
+        );
 
         if (setup->initialized) {
-                return 0;
         }
 
         setup->loop = NULL;
@@ -126,18 +133,15 @@ int pipewire_init(struct pipewire_setup *setup)
                 return -1;
         }
 
-        params[0] = spa_format_audio_raw_build(&b, SPA_PARAM_EnumFormat,
-                        &SPA_AUDIO_INFO_RAW_INIT(
-                                .format = SPA_AUDIO_FORMAT_S16,
-                                .channels = DEFAULT_CHANNELS,
-                                .rate = DEFAULT_RATE ));
+        params[0] = spa_format_audio_raw_build(&b, SPA_PARAM_EnumFormat, &audio_info);
 
         if (pw_stream_connect(setup->stream,
                               PW_DIRECTION_OUTPUT,
                               PW_ID_ANY,
-                              PW_STREAM_FLAG_AUTOCONNECT |
-                              PW_STREAM_FLAG_MAP_BUFFERS |
-                              PW_STREAM_FLAG_RT_PROCESS,
+                              static_cast<pw_stream_flags>(
+                                      PW_STREAM_FLAG_AUTOCONNECT |
+                                      PW_STREAM_FLAG_MAP_BUFFERS |
+                                      PW_STREAM_FLAG_RT_PROCESS),
                               params, 1) < 0) {
                 pw_log_error("Failed to connect stream");
                 pw_stream_destroy(setup->stream);
@@ -222,8 +226,8 @@ int main(int argc, char *argv[])
                 return -1;
         }
 
-        play_tone(&setup);
-
+                
+				play_tone(&setup);
         pipewire_cleanup(&setup);
         pw_deinit();
 
